@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: fraud
+      POSTGRES_PASSWORD: fraud # local development only
+      POSTGRES_DB: fraud
+    ports: ["127.0.0.1:5433:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud"]
+      interval: 2s
+      retries: 20
+
+  api:
+    build: .
+    image: fraud-detection-agent
+    command: ["api", "--host", "0.0.0.0"]
+    ports: ["127.0.0.1:8000:8000"]
+    environment: &env
+      FRAUD_DATABASE_URL: postgresql://fraud:fraud@db:5432/fraud
+      FRAUD_ANALYST_KEYS: ${FRAUD_ANALYST_KEYS:-demo:demo-analyst-key}
+      FRAUD_INGEST_KEY: ${FRAUD_INGEST_KEY:-demo-ingest-key}
+      FRAUD_LLM_MODEL: ${FRAUD_LLM_MODEL:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+    depends_on: { db: { condition: service_healthy } }
+
+  worker:
+    image: fraud-detection-agent # built by the api service
+    pull_policy: never
+    command: ["worker"]
+    environment: *env
+    restart: unless-stopped
+    deploy: { replicas: 2 }
+    depends_on: { db: { condition: service_healthy } }
